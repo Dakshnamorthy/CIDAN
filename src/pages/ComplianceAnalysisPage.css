@@ -77,19 +77,6 @@
   white-space: nowrap;
 }
 
-.compliance-rollback-banner {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 11px 14px;
-  border: 1px solid #f7cdd4;
-  border-radius: 12px;
-  background: #fff1f3;
-  color: #be123c;
-  font-size: 12px;
-  font-weight: 700;
-}
-
 .compliance-content {
   display: grid;
   width: min(1120px, calc(100% - 48px));
@@ -1349,6 +1336,23 @@
 
 .deployment-confirm--red:hover {
   background: #be123c;
+}
+
+.deployment-icon--green {
+  background: #e7f8ef;
+  color: #169156;
+}
+
+.deployment-actions--single {
+  grid-template-columns: 1fr;
+}
+
+.deployment-confirm--green {
+  background: linear-gradient(110deg, #169156 0%, #22b06b 100%);
+}
+
+.deployment-confirm--green:hover {
+  filter: brightness(0.96);
 }
 
 .deployment-backdrop {

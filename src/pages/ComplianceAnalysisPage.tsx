@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CircleCheck,
   Code2,
   FileCheck2,
   FileSearch,
@@ -104,9 +105,10 @@ function ComplianceAnalysisPage() {
   const [customTestCases, setCustomTestCases] = useState<VerificationTestCase[]>([])
   const [lastCustomNotice, setLastCustomNotice] = useState('')
 
+  const [isDeployed, setIsDeployed] = useState(false)
+  const [showDeploySuccessModal, setShowDeploySuccessModal] = useState(false)
   const [showRollbackModal, setShowRollbackModal] = useState(false)
   const [isRollingBack, setIsRollingBack] = useState(false)
-  const [rollbackCompleted, setRollbackCompleted] = useState(false)
 
   const [isGeneratingReport, setIsGeneratingReport] = useState(false)
   const [reportError, setReportError] = useState('')
@@ -167,19 +169,29 @@ function ComplianceAnalysisPage() {
     navigate('/upload-document')
   }
 
+  function handleDeploy() {
+    updateWorkflowStatus('demo-deployment-complete')
+    void recordDemoDeployment({ documentName: fileName, workflowId }).catch((error: unknown) => {
+      const detail = error instanceof Error ? error.message : 'Unexpected history error.'
+      console.error('[History] Could not record deployment workflow:', detail)
+    })
+    setShowDeploySuccessModal(true)
+  }
+
+  function handleAcknowledgeDeploy() {
+    setShowDeploySuccessModal(false)
+    setIsDeployed(true)
+  }
+
   function handleConfirmRollback() {
     if (isRollingBack) return
     setIsRollingBack(true)
-    updateWorkflowStatus('demo-deployment-complete')
+    updateWorkflowStatus('analysis-complete')
     window.setTimeout(() => {
-      void recordDemoDeployment({ documentName: fileName, workflowId }).catch((error: unknown) => {
-        const detail = error instanceof Error ? error.message : 'Unexpected history error.'
-        console.error('[History] Could not record rollback workflow completion:', detail)
-      })
       setIsRollingBack(false)
       setShowRollbackModal(false)
-      setRollbackCompleted(true)
-    }, 550)
+      setIsDeployed(false)
+    }, 450)
   }
 
   async function handleGenerateReport() {
@@ -223,13 +235,6 @@ function ComplianceAnalysisPage() {
             {fileName}
           </span>
         </div>
-
-        {rollbackCompleted && (
-          <div className="compliance-rollback-banner" role="status">
-            <RotateCcw size={15} aria-hidden="true" />
-            <span>Ruleset rolled back to the previous approved baseline (SOP v3.2).</span>
-          </div>
-        )}
 
         {/* Section 1: Obligation Extraction */}
         <section className="compliance-section" aria-labelledby="obligations-title">
@@ -557,15 +562,26 @@ function ComplianceAnalysisPage() {
             <FileText size={18} aria-hidden="true" />
             {isGeneratingReport ? 'Generating...' : 'PDF Report'}
           </button>
-          <button
-            className="compliance-rollback-button"
-            type="button"
-            onClick={() => setShowRollbackModal(true)}
-            disabled={isRollingBack}
-          >
-            <RotateCcw size={18} aria-hidden="true" />
-            Rollback
-          </button>
+          {isDeployed ? (
+            <button
+              className="compliance-rollback-button"
+              type="button"
+              onClick={() => setShowRollbackModal(true)}
+              disabled={isRollingBack}
+            >
+              <RotateCcw size={18} aria-hidden="true" />
+              Rollback
+            </button>
+          ) : (
+            <button
+              className="compliance-deploy-button"
+              type="button"
+              onClick={handleDeploy}
+            >
+              <CircleCheck size={18} aria-hidden="true" />
+              Deploy
+            </button>
+          )}
         </div>
       </nav>
 
@@ -583,6 +599,13 @@ function ComplianceAnalysisPage() {
           status: 'pending',
         }}
       />
+      {showDeploySuccessModal && (
+        <DeploySuccessModal
+          ruleCount={ruleProposals.length}
+          fileName={fileName}
+          onConfirm={handleAcknowledgeDeploy}
+        />
+      )}
       {showRollbackModal && (
         <RollbackModal
           isRollingBack={isRollingBack}
@@ -593,6 +616,43 @@ function ComplianceAnalysisPage() {
         />
       )}
     </main>
+  )
+}
+
+function DeploySuccessModal({
+  ruleCount,
+  fileName,
+  onConfirm,
+}: {
+  ruleCount: number
+  fileName: string
+  onConfirm: () => void
+}) {
+  return (
+    <div
+      className="deployment-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onConfirm()
+      }}
+    >
+      <section className="deployment-dialog deployment-dialog--compact" role="dialog" aria-modal="true" aria-labelledby="deploy-success-title">
+        <button className="deployment-close" type="button" onClick={onConfirm} aria-label="Close deployment notice">
+          <X size={19} aria-hidden="true" />
+        </button>
+        <span className="deployment-icon deployment-icon--green">
+          <CheckCircle2 size={24} aria-hidden="true" />
+        </span>
+        <h2 id="deploy-success-title">Successfully Deployed</h2>
+        <p className="deployment-intro">
+          {ruleCount} compliance rules from <strong>{fileName}</strong> have been successfully deployed and activated.
+        </p>
+        <div className="deployment-actions deployment-actions--single">
+          <button className="deployment-confirm deployment-confirm--green" type="button" onClick={onConfirm}>
+            OK
+          </button>
+        </div>
+      </section>
+    </div>
   )
 }
 
