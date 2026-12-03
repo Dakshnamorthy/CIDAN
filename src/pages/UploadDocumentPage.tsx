@@ -43,15 +43,20 @@ import {
   type UserHistoryRecord,
 } from '../services/userHistoryService'
 import { createWorkflowId } from '../utils/workflowId'
-import { saveDocumentWorkflow } from '../utils/workflowState'
-import type { IntegrationConfiguration } from '../services/integrationService'
+import { clearAgentAnalysis, saveDocumentWorkflow } from '../utils/workflowState'
+import {
+  buildIntegrationEndpointUrl,
+  type IntegrationConfiguration,
+  type IntegrationVerificationResult,
+} from '../services/integrationService'
 import './UploadDocumentPage.css'
 
 type UploadStage = 'existing-rules' | 'new-rule'
 type ExistingRulesTab = 'manual' | 'connect'
 type LocalIntegration = IntegrationConfiguration & {
   id: string
-  verificationStatus: 'not-verified'
+  verificationStatus: 'verified' | 'not-verified'
+  verifiedAt?: string
 }
 
 const analysisStages = [
@@ -82,9 +87,11 @@ const INTEGRATION_IMAGES_BY_KEY: Record<string, string> = {
 }
 
 function getIntegrationImage(integration: LocalIntegration) {
-  const databaseKey = integration.databaseType.trim().toLowerCase()
-  if (databaseKey && INTEGRATION_IMAGES_BY_KEY[databaseKey]) {
-    return INTEGRATION_IMAGES_BY_KEY[databaseKey]
+  if (integration.integrationType === 'SQL' || integration.integrationType === 'NoSQL') {
+    const databaseKey = integration.databaseType.trim().toLowerCase()
+    if (databaseKey && INTEGRATION_IMAGES_BY_KEY[databaseKey]) {
+      return INTEGRATION_IMAGES_BY_KEY[databaseKey]
+    }
   }
   return INTEGRATION_IMAGES_BY_KEY[integration.integrationType.toLowerCase()] ?? restApiImage
 }
@@ -122,7 +129,7 @@ function getIntegrationLocation(integration: LocalIntegration) {
   if (integration.integrationType === 'NoSQL') {
     return `${integration.baseUrl}/${integration.databaseName}/${integration.collection}`
   }
-  return `${integration.baseUrl}${integration.rulesEndpoint}`
+  return buildIntegrationEndpointUrl(integration)
 }
 
 function UploadDocumentPage() {
@@ -151,6 +158,10 @@ function UploadDocumentPage() {
   const newRuleReady = existingRulesReady && newRule.length > 0
   const currentFiles = isExistingRulesStage ? existingRules : newRule
   const selectedIntegration = savedIntegrations.find((integration) => integration.id === selectedIntegrationId)
+  const hasVerifiedIntegration = selectedIntegration?.verificationStatus === 'verified'
+  const canAnalyze = (existingRulesReady && newRuleReady && newRule.length > 0) || hasVerifiedIntegration
+  const analysisTargetName = newRule[0]?.name ?? selectedIntegration?.integrationName ?? 'Compliance Document'
+  const analysisTargetSize = newRule[0]?.size ?? 0
   const closeConnectModal = useCallback(() => setIsConnectModalOpen(false), [])
   const closeIntegrationViewer = useCallback(() => setViewingIntegration(null), [])
   const closeHistoryModal = useCallback(() => setIsHistoryOpen(false), [])
@@ -196,19 +207,38 @@ function UploadDocumentPage() {
     setIsConnectModalOpen(true)
   }
 
-  function addLocalIntegrationDraft(configuration: IntegrationConfiguration) {
-    const draft: LocalIntegration = {
-      ...configuration,
-      id: activeIntegrationId || createWorkflowId(),
-      verificationStatus: 'not-verified',
-    }
+  function upsertSavedIntegration(item: LocalIntegration, notice: string) {
     setSavedIntegrations((current) => {
-      const existingIndex = current.findIndex((integration) => integration.id === draft.id)
-      if (existingIndex < 0) return [...current, draft]
-      return current.map((integration) => integration.id === draft.id ? draft : integration)
+      const existingIndex = current.findIndex((integration) => integration.id === item.id)
+      if (existingIndex < 0) return [...current, item]
+      return current.map((integration) => integration.id === item.id ? item : integration)
     })
-    setSelectedIntegrationId(draft.id)
-    setIntegrationNotice(
+    setSelectedIntegrationId(item.id)
+    setIntegrationNotice(notice)
+  }
+
+  function addVerifiedIntegration(
+    configuration: IntegrationConfiguration,
+    verification: IntegrationVerificationResult,
+  ) {
+    upsertSavedIntegration(
+      {
+        ...configuration,
+        id: activeIntegrationId || createWorkflowId(),
+        verificationStatus: 'verified',
+        verifiedAt: verification.verifiedAt,
+      },
+      `Connected and verified ${verification.endpointUrl} (HTTP ${verification.statusCode}).`,
+    )
+  }
+
+  function addLocalIntegrationDraft(configuration: IntegrationConfiguration) {
+    upsertSavedIntegration(
+      {
+        ...configuration,
+        id: activeIntegrationId || createWorkflowId(),
+        verificationStatus: 'not-verified',
+      },
       'Configuration is shown in this browser session only. It has not been verified or saved to the backend.',
     )
   }
@@ -225,19 +255,25 @@ function UploadDocumentPage() {
     setStage('new-rule')
   }
 
-  function navigateToAnalysis() {
-    const file = newRule[0]
+  const navigateToAnalysis = useCallback(() => {
     const workflowId = createWorkflowId()
+    const existingRuleNames = existingRules.length > 0
+      ? existingRules.map((item) => item.name)
+      : selectedIntegration
+        ? [`${selectedIntegration.integrationName} (${buildIntegrationEndpointUrl(selectedIntegration)})`]
+        : []
+
     saveDocumentWorkflow({
-      fileName: file.name,
-      fileSize: file.size,
+      fileName: analysisTargetName,
+      fileSize: analysisTargetSize,
       workflowId,
       status: 'analysis-complete',
     })
+    clearAgentAnalysis()
     void recordDocumentAnalysis({
-      documentName: file.name,
+      documentName: analysisTargetName,
       workflowId,
-      fileSize: file.size,
+      fileSize: analysisTargetSize,
     }).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : 'Unexpected history error.'
       console.error('[History] Could not record document analysis:', detail)
@@ -245,16 +281,17 @@ function UploadDocumentPage() {
 
     navigate('/compliance-analysis', {
       state: {
-        fileName: file.name,
-        existingRuleNames: existingRules.map((item) => item.name),
+        fileName: analysisTargetName,
+        existingRuleNames,
         localPreview: true,
       },
     })
-  }
+  }, [analysisTargetName, analysisTargetSize, existingRules, navigate, selectedIntegration])
 
   function handleAnalyze() {
-    if (!existingRulesReady || !newRuleReady || newRule.length === 0) return
+    if (!canAnalyze) return
 
+    clearAgentAnalysis()
     setAnalysisStageIndex(0)
     setAnalysisVideoError(false)
     setIsAnalyzing(true)
@@ -303,7 +340,7 @@ function UploadDocumentPage() {
               <img className="upload-progress-icon" src={newRuleStepImage} alt="" aria-hidden="true" />
               <span>Step 2: Upload New Circular</span>
             </li>
-            <li className={`upload-progress-step${newRuleReady ? ' upload-progress-step--active' : ''}`}>
+            <li className={`upload-progress-step${newRuleReady || hasVerifiedIntegration ? ' upload-progress-step--active' : ''}`}>
               <span>Step 3: Analyze</span>
             </li>
           </ol>
@@ -439,7 +476,14 @@ function UploadDocumentPage() {
                             <div className="saved-integration-main">
                               <div className="saved-integration-topline">
                                 <span className="saved-integration-engine">{getIntegrationEngineLabel(integration)}</span>
-                                <span className="saved-integration-status">Not verified</span>
+                                {integration.verificationStatus === 'verified' ? (
+                                  <span className="saved-integration-status saved-integration-status--verified">
+                                    <Check size={10} aria-hidden="true" />
+                                    Verified
+                                  </span>
+                                ) : (
+                                  <span className="saved-integration-status">Not verified</span>
+                                )}
                               </div>
                               <strong className="saved-integration-name" title={integration.integrationName}>
                                 {integration.integrationName}
@@ -546,7 +590,7 @@ function UploadDocumentPage() {
               className="analyze-generate-button"
               type="button"
               onClick={handleAnalyze}
-              disabled={!existingRulesReady || !newRuleReady}
+              disabled={!canAnalyze}
             >
               Analyze &amp; Generate
               <ArrowRight size={18} aria-hidden="true" />
@@ -561,7 +605,10 @@ function UploadDocumentPage() {
       </div>
       <AIChatbot
         activeContext={selectedIntegration
-          ? { label: selectedIntegration.integrationName, status: 'pending' }
+          ? {
+            label: selectedIntegration.integrationName,
+            status: selectedIntegration.verificationStatus === 'verified' ? 'connected' : 'pending',
+          }
           : undefined}
       />
       {isHistoryOpen && (
@@ -666,6 +713,7 @@ function UploadDocumentPage() {
           key={activeIntegrationId}
           initialConfiguration={editingIntegration ?? undefined}
           onClose={closeConnectModal}
+          onVerifiedSave={addVerifiedIntegration}
           onDraftSave={addLocalIntegrationDraft}
         />
       )}
@@ -702,7 +750,7 @@ function UploadDocumentPage() {
               )}
               <p className="analysis-file-name">
                 <FileText size={16} aria-hidden="true" />
-                {newRule[0].name}
+                {analysisTargetName}
               </p>
             </>
           ) : (

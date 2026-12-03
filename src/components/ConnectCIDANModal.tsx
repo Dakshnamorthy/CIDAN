@@ -14,6 +14,7 @@ import {
   verifyIntegrationConfiguration,
   type IntegrationConfiguration,
   type IntegrationType,
+  type IntegrationVerificationResult,
 } from '../services/integrationService'
 import graphqlImage from '../assets/graphql.png'
 import mongodbImage from '../assets/mongodb.png'
@@ -26,6 +27,10 @@ import './ConnectCIDANModal.css'
 
 type Props = {
   onClose: () => void
+  onVerifiedSave: (
+    configuration: IntegrationConfiguration,
+    verification: IntegrationVerificationResult,
+  ) => void
   onDraftSave: (configuration: IntegrationConfiguration) => void
   initialConfiguration?: IntegrationConfiguration
 }
@@ -45,6 +50,7 @@ const DATABASE_TYPE_IMAGES: Record<string, string> = {
   PostgreSQL: postgresqlImage,
   MySQL: mysqlImage,
   MongoDB: mongodbImage,
+  Redis: redisImage,
 }
 
 const INITIAL_VALUES: FormValues = {
@@ -67,10 +73,6 @@ const INITIAL_VALUES: FormValues = {
   collection: '',
 }
 
-const CREDENTIAL_REFERENCE_PATTERN =
-  /^(vault|secret|aws-secretsmanager|gcp-secret|azure-keyvault):\/\/[A-Za-z0-9._/-]+$/i
-const SENSITIVE_KEY_PATTERN =
-  /(password|passwd|authorization|client[_-]?secret|access[_-]?token|api[_-]?key|secret(?!reference)|token(?!reference))/i
 const SENSITIVE_HEADER_PATTERN = /(authorization|cookie|password|token|secret|api[-_]?key)/i
 
 const FIELD_ALIASES: Record<string, FormField> = {
@@ -108,6 +110,9 @@ const FIELD_ALIASES: Record<string, FormField> = {
   auth_type: 'authenticationType',
   credentialReference: 'credentialReference',
   credential_reference: 'credentialReference',
+  credentialRef: 'credentialReference',
+  credential_ref: 'credentialReference',
+  password: 'credentialReference',
   secureCredentialReference: 'credentialReference',
   secure_credential_reference: 'credentialReference',
   databaseType: 'databaseType',
@@ -125,11 +130,23 @@ const FIELD_ALIASES: Record<string, FormField> = {
   schema: 'schema',
   connectionReference: 'connectionReference',
   connection_reference: 'connectionReference',
+  service_account: 'connectionReference',
+  serviceAccount: 'connectionReference',
   connectionEndpoint: 'baseUrl',
   connection_endpoint: 'baseUrl',
   collection: 'collection',
+  table_or_collection: 'collection',
+  tableOrCollection: 'collection',
   env: 'targetEnvironment',
 }
+
+const OPTIONAL_JSON_METADATA_KEYS = new Set([
+  'ssl_enabled',
+  'sslEnabled',
+  'ssl_mode',
+  'sslMode',
+  'ssl',
+])
 
 const ENVIRONMENTS = ['Development', 'UAT (Staging)', 'Production']
 const HTTP_METHODS = ['GET', 'POST']
@@ -167,15 +184,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function containsSecretKey(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsSecretKey)
-  if (!isRecord(value)) return false
-
-  return Object.entries(value).some(([key, child]) =>
-    SENSITIVE_KEY_PATTERN.test(key) || containsSecretKey(child),
-  )
-}
-
 function parseHeaders(value: unknown): Record<string, string> {
   if (!isRecord(value)) throw new Error('Custom headers must be a JSON object.')
 
@@ -193,7 +201,7 @@ function parseHeaders(value: unknown): Record<string, string> {
 }
 
 const SQL_DATABASE_TYPES = ['PostgreSQL', 'MySQL', 'SQL Server', 'Oracle']
-const NOSQL_DATABASE_TYPES = ['MongoDB', 'DynamoDB', 'Cassandra']
+const NOSQL_DATABASE_TYPES = ['MongoDB', 'Redis', 'DynamoDB', 'Cassandra']
 
 const DATABASE_TYPE_ALIASES: Record<string, string> = {
   postgresql: 'PostgreSQL',
@@ -205,6 +213,7 @@ const DATABASE_TYPE_ALIASES: Record<string, string> = {
   oracle: 'Oracle',
   mongodb: 'MongoDB',
   mongo: 'MongoDB',
+  redis: 'Redis',
   dynamodb: 'DynamoDB',
   cassandra: 'Cassandra',
 }
@@ -219,6 +228,26 @@ function normalizeIntegrationType(value: unknown): IntegrationType | null {
   if (normalized === 'sql' || normalized === 'sql_database') return 'SQL'
   if (normalized === 'nosql' || normalized === 'no_sql' || normalized === 'nosql_database') {
     return 'NoSQL'
+  }
+  return null
+}
+
+function resolveSourceType(
+  value: unknown,
+): { integrationType: IntegrationType; databaseType?: string } | null {
+  const directType = normalizeIntegrationType(value)
+  if (directType) return { integrationType: directType }
+  if (typeof value !== 'string') return null
+
+  const normalized = value.trim().toLowerCase()
+  const mappedDb = DATABASE_TYPE_ALIASES[normalized]
+  if (mappedDb) {
+    if (SQL_DATABASE_TYPES.includes(mappedDb)) {
+      return { integrationType: 'SQL', databaseType: mappedDb }
+    }
+    if (NOSQL_DATABASE_TYPES.includes(mappedDb)) {
+      return { integrationType: 'NoSQL', databaseType: mappedDb }
+    }
   }
   return null
 }
@@ -249,7 +278,7 @@ function normalizeAuthenticationType(value: unknown): string | null {
 }
 
 function isValidCredentialReference(value: string) {
-  return CREDENTIAL_REFERENCE_PATTERN.test(value.trim())
+  return value.trim().length > 0
 }
 
 function isValidHttpUrl(value: string) {
@@ -264,13 +293,15 @@ function isValidHttpUrl(value: string) {
 }
 
 function isValidNoSqlEndpoint(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) return false
   try {
-    const url = new URL(value)
-    return ['https:', 'http:', 'mongodb:', 'mongodb+srv:'].includes(url.protocol)
+    const url = new URL(trimmed)
+    return ['https:', 'http:', 'mongodb:', 'mongodb+srv:', 'redis:', 'rediss:'].includes(url.protocol)
       && !url.username
       && !url.password
   } catch {
-    return false
+    return /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(trimmed)
   }
 }
 
@@ -302,7 +333,12 @@ function FormField({
   )
 }
 
-function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props) {
+function ConnectCIDANModal({
+  onClose,
+  onVerifiedSave,
+  onDraftSave,
+  initialConfiguration,
+}: Props) {
   const dialogRef = useRef<HTMLElement>(null)
   const baseUrlInputRef = useRef<HTMLInputElement>(null)
   const credentialReferenceInputRef = useRef<HTMLInputElement>(null)
@@ -431,17 +467,7 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
     input: HTMLInputElement | null,
   ) {
     if (!input) return
-    const value = input.value.trim()
-    if (!value || isValidCredentialReference(value)) {
-      updateField(field, value)
-      return
-    }
-
-    input.value = values[field]
-    setErrors((current) => ({
-      ...current,
-      [field]: 'Use a secure vault or secret-store reference; raw credentials are not accepted.',
-    }))
+    updateField(field, input.value.trim())
   }
 
   function settleConnectionUrl(input: HTMLInputElement | null) {
@@ -486,19 +512,19 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
     try {
       const parsed: unknown = JSON.parse(rawJson)
       if (!isRecord(parsed)) throw new Error('Configuration must be a JSON object.')
-      if (containsSecretKey(parsed)) {
-        throw new Error('Raw secrets are not allowed. Use secure credential references instead.')
-      }
 
       const configuredTypeValue = parsed.integrationType
         ?? parsed.integration_type
         ?? parsed.source_type
         ?? parsed.sourceType
         ?? parsed.type
-      const configuredType = configuredTypeValue === undefined
-        ? values.integrationType
-        : normalizeIntegrationType(configuredTypeValue)
-      if (!configuredType) throw new Error('Integration type must be REST, GraphQL, SQL, or NoSQL.')
+      const resolvedSource = configuredTypeValue === undefined
+        ? { integrationType: values.integrationType }
+        : resolveSourceType(configuredTypeValue)
+      if (!resolvedSource) {
+        throw new Error('Integration type must be REST, GraphQL, SQL, NoSQL, or a supported database engine.')
+      }
+      const configuredType = resolvedSource.integrationType
       const updates: Partial<FormValues> = {}
       let customHeaders: Record<string, string> = {}
       let hasCustomHeaders = false
@@ -508,13 +534,19 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
           hasCustomHeaders = true
           continue
         }
+        if (OPTIONAL_JSON_METADATA_KEYS.has(key)) continue
 
         const field = FIELD_ALIASES[key]
         if (!field) throw new Error(`Unknown configuration field: ${key}.`)
         if (field === 'integrationType') {
-          const type = normalizeIntegrationType(value)
-          if (!type) throw new Error('Integration type must be REST, GraphQL, SQL, or NoSQL.')
-          updates.integrationType = type
+          const resolved = resolveSourceType(value)
+          if (!resolved) {
+            throw new Error('Integration type must be REST, GraphQL, SQL, NoSQL, or a supported database engine.')
+          }
+          updates.integrationType = resolved.integrationType
+          if (resolved.databaseType && !updates.databaseType) {
+            updates.databaseType = resolved.databaseType
+          }
           continue
         }
         if (field === 'targetEnvironment') {
@@ -556,12 +588,6 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
         if (typeof value !== 'string') {
           throw new Error(`${key} must be a string.`)
         }
-        if (field === 'credentialReference' && value && !isValidCredentialReference(value)) {
-          throw new Error('Credential references must use a vault:// or supported secret-store reference.')
-        }
-        if (field === 'connectionReference' && value && !isValidCredentialReference(value)) {
-          throw new Error('Connection references must use a vault:// or supported secret-store reference.')
-        }
         if (field === 'baseUrl' && value) {
           const validUrl = configuredType === 'NoSQL'
             ? isValidNoSqlEndpoint(value)
@@ -571,15 +597,34 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
         updates[field] = value
       }
 
-      setValues((current) => ({
-        ...current,
-        ...updates,
-        authenticationType:
-          (updates.integrationType ?? current.integrationType) === 'NoSQL'
-          && (updates.authenticationType ?? current.authenticationType) === PUBLIC_AUTHENTICATION_TYPE
-            ? AUTHENTICATION_TYPES[0]
-            : (updates.authenticationType ?? current.authenticationType),
-      }))
+      if (configuredType === 'NoSQL' && !updates.baseUrl && updates.host) {
+        const dbType = updates.databaseType ?? values.databaseType
+        if (dbType === 'MongoDB') {
+          updates.baseUrl = updates.port && updates.port !== '27017'
+            ? `mongodb://${updates.host}:${updates.port}`
+            : `mongodb+srv://${updates.host}`
+        } else if (dbType === 'Redis') {
+          const scheme = parsed.ssl_enabled === false ? 'redis' : 'rediss'
+          updates.baseUrl = `${scheme}://${updates.host}${updates.port ? `:${updates.port}` : ''}`
+        } else {
+          updates.baseUrl = `https://${updates.host}${updates.port ? `:${updates.port}` : ''}`
+        }
+      }
+
+      setValues((current) => {
+        const nextType = updates.integrationType ?? current.integrationType
+        const isApiType = nextType === 'REST' || nextType === 'GraphQL'
+        return {
+          ...current,
+          ...updates,
+          databaseType: isApiType ? '' : (updates.databaseType ?? current.databaseType),
+          authenticationType:
+            nextType === 'NoSQL'
+            && (updates.authenticationType ?? current.authenticationType) === PUBLIC_AUTHENTICATION_TYPE
+              ? AUTHENTICATION_TYPES[0]
+              : (updates.authenticationType ?? current.authenticationType),
+        }
+      })
       setErrors({})
       setSubmitError('')
       if (hasCustomHeaders) {
@@ -642,11 +687,20 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
       else if (!isValidHttpUrl(baseUrl)) {
         nextErrors.baseUrl = 'Enter a valid HTTP or HTTPS URL without embedded credentials.'
       }
-      if (!values.rulesEndpoint.trim()) {
-        nextErrors.rulesEndpoint = values.integrationType === 'GraphQL'
-          ? 'GraphQL endpoint is required.'
-          : 'Rules endpoint is required.'
-      } else if (!values.rulesEndpoint.trim().startsWith('/')) {
+      const trimmedEndpoint = values.rulesEndpoint.trim()
+      let hasBasePath = false
+      if (baseUrl) {
+        try {
+          hasBasePath = new URL(baseUrl).pathname.length > 1
+        } catch {
+          hasBasePath = false
+        }
+      }
+      if (!trimmedEndpoint) {
+        if (values.integrationType === 'REST' && !hasBasePath) {
+          nextErrors.rulesEndpoint = 'Rules endpoint is required.'
+        }
+      } else if (!trimmedEndpoint.startsWith('/')) {
         nextErrors.rulesEndpoint = 'Enter a relative endpoint path, such as /compliance/rules.'
       }
       if (!AUTHENTICATION_TYPES.includes(values.authenticationType)) {
@@ -654,14 +708,10 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
       }
       if (values.authenticationType !== PUBLIC_AUTHENTICATION_TYPE
         && !isValidCredentialReference(credentialReference)) {
-        nextErrors.credentialReference = 'Enter a secure vault or secret-store reference; do not enter a raw credential.'
-      }
-      if (values.authenticationType === PUBLIC_AUTHENTICATION_TYPE && credentialReference
-        && !isValidCredentialReference(credentialReference)) {
-        nextErrors.credentialReference = 'Use a secure credential reference or leave this field empty.'
+        nextErrors.credentialReference = 'Credential / token is required.'
       }
     } else if (values.integrationType === 'SQL') {
-      if (!['PostgreSQL', 'MySQL', 'SQL Server', 'Oracle'].includes(values.databaseType)) {
+      if (!SQL_DATABASE_TYPES.includes(values.databaseType)) {
         nextErrors.databaseType = 'Select a supported SQL database type.'
       }
       if (!values.host.trim()) nextErrors.host = 'Host is required.'
@@ -671,19 +721,16 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
       }
       if (!values.databaseName.trim()) nextErrors.databaseName = 'Database name is required.'
       if (!values.schema.trim()) nextErrors.schema = 'Schema is required.'
-      if (!isValidCredentialReference(connectionReference)) {
-        nextErrors.connectionReference = 'Use a secure reference for the connection; do not enter a connection string with credentials.'
-      }
       if (!isValidCredentialReference(credentialReference)) {
-        nextErrors.credentialReference = 'Enter a secure vault or secret-store reference; do not enter a raw credential.'
+        nextErrors.credentialReference = 'Credential / password is required.'
       }
     } else {
-      if (!['MongoDB', 'DynamoDB', 'Cassandra'].includes(values.databaseType)) {
+      if (!NOSQL_DATABASE_TYPES.includes(values.databaseType)) {
         nextErrors.databaseType = 'Select a supported NoSQL database type.'
       }
       if (!baseUrl) nextErrors.baseUrl = 'Connection endpoint is required.'
       else if (!isValidNoSqlEndpoint(baseUrl)) {
-        nextErrors.baseUrl = 'Enter a valid MongoDB, HTTP, or HTTPS endpoint without embedded credentials.'
+        nextErrors.baseUrl = 'Enter a valid endpoint URL or host without embedded credentials.'
       }
       if (!values.databaseName.trim()) nextErrors.databaseName = 'Database name is required.'
       if (!values.collection.trim()) nextErrors.collection = 'Collection is required.'
@@ -691,7 +738,7 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
         nextErrors.authenticationType = 'Select a supported authentication type.'
       }
       if (!isValidCredentialReference(credentialReference)) {
-        nextErrors.credentialReference = 'Enter a secure vault or secret-store reference; do not enter a raw credential.'
+        nextErrors.credentialReference = 'Credential / password is required.'
       }
     }
 
@@ -718,6 +765,10 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
 
     const configuration: IntegrationConfiguration = {
       ...values,
+      databaseType:
+        values.integrationType === 'REST' || values.integrationType === 'GraphQL'
+          ? ''
+          : values.databaseType,
       baseUrl: validation.baseUrl,
       credentialReference: validation.credentialReference,
       connectionReference: validation.connectionReference,
@@ -726,7 +777,8 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
 
     setIsVerifying(true)
     try {
-      await verifyIntegrationConfiguration(configuration)
+      const verification = await verifyIntegrationConfiguration(configuration)
+      onVerifiedSave(configuration, verification)
       onClose()
     } catch (error) {
       if (error instanceof IntegrationVerificationUnavailableError) {
@@ -748,7 +800,7 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
     { type: 'SQL', image: postgresSqlImage },
     { type: 'NoSQL', image: redisImage },
   ]
-  const credentialLabel = 'Secure Credential Reference (Token / Vault Ref - No raw passwords)'
+  const credentialLabel = 'Credential Reference / Token / Password'
 
   return (
     <div
@@ -907,7 +959,7 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
                   <FormField
                     id="rulesEndpoint"
                     label={values.integrationType === 'GraphQL' ? 'GraphQL Endpoint' : 'Rules Endpoint'}
-                    required
+                    required={values.integrationType === 'REST'}
                     error={errors.rulesEndpoint}
                   >
                     <input id="rulesEndpoint" value={values.rulesEndpoint} onChange={(event) => updateField('rulesEndpoint', event.currentTarget.value)} placeholder={values.integrationType === 'GraphQL' ? '/graphql' : '/compliance/rules'} aria-invalid={Boolean(errors.rulesEndpoint)} />
@@ -931,7 +983,7 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
                     label={credentialLabel}
                     required={values.authenticationType !== PUBLIC_AUTHENTICATION_TYPE}
                     error={errors.credentialReference}
-                    hint="Use a vault:// or secret-store reference. Never enter a raw secret."
+                    hint="Enter an API token, password, or secret-store reference."
                   >
                     <input id="credentialReference" ref={credentialReferenceInputRef} defaultValue={values.credentialReference} onBlur={(event) => settleCredentialReference('credentialReference', event.currentTarget)} placeholder="vault://secrets/cidan-api-key" aria-invalid={Boolean(errors.credentialReference)} autoComplete="off" />
                   </FormField>
@@ -983,11 +1035,11 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
                   <FormField id="schema" label="Schema" required error={errors.schema}>
                     <input id="schema" value={values.schema} onChange={(event) => updateField('schema', event.currentTarget.value)} placeholder="public" aria-invalid={Boolean(errors.schema)} />
                   </FormField>
-                  <FormField id="connectionReference" label="Connection / Credential Reference" required error={errors.connectionReference} hint="Use a vault:// or secret-store reference, not a connection string containing a password.">
-                    <input id="connectionReference" ref={connectionReferenceInputRef} defaultValue={values.connectionReference} onBlur={(event) => settleCredentialReference('connectionReference', event.currentTarget)} placeholder="vault://secrets/sql-connection" aria-invalid={Boolean(errors.connectionReference)} autoComplete="off" />
+                  <FormField id="connectionReference" label="Service Account / Connection Reference" error={errors.connectionReference} hint="Optional service account username or connection reference.">
+                    <input id="connectionReference" ref={connectionReferenceInputRef} defaultValue={values.connectionReference} onBlur={(event) => settleCredentialReference('connectionReference', event.currentTarget)} placeholder="avnadmin" aria-invalid={Boolean(errors.connectionReference)} autoComplete="off" />
                   </FormField>
-                  <FormField id="credentialReference" label={credentialLabel} required error={errors.credentialReference} hint="No raw passwords or database credentials.">
-                    <input id="credentialReference" ref={credentialReferenceInputRef} defaultValue={values.credentialReference} onBlur={(event) => settleCredentialReference('credentialReference', event.currentTarget)} placeholder="vault://secrets/sql-credential" aria-invalid={Boolean(errors.credentialReference)} autoComplete="off" />
+                  <FormField id="credentialReference" label={credentialLabel} required error={errors.credentialReference} hint="Enter the database password, token, or secret-store reference.">
+                    <input id="credentialReference" ref={credentialReferenceInputRef} defaultValue={values.credentialReference} onBlur={(event) => settleCredentialReference('credentialReference', event.currentTarget)} placeholder="Enter database password or secret reference" aria-invalid={Boolean(errors.credentialReference)} autoComplete="off" />
                   </FormField>
                 </div>
               )}
@@ -998,9 +1050,9 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
                     <div className="cidan-database-select">
                       <select id="databaseType" value={values.databaseType} onChange={(event) => updateField('databaseType', event.currentTarget.value)} aria-invalid={Boolean(errors.databaseType)}>
                         <option value="">Select database type</option>
-                        <option>MongoDB</option>
-                        <option>DynamoDB</option>
-                        <option>Cassandra</option>
+                        {NOSQL_DATABASE_TYPES.map((dbType) => (
+                          <option key={dbType} value={dbType}>{dbType}</option>
+                        ))}
                       </select>
                       {DATABASE_TYPE_IMAGES[values.databaseType] && (
                         <img src={DATABASE_TYPE_IMAGES[values.databaseType]} alt="" aria-hidden="true" />
@@ -1023,8 +1075,8 @@ function ConnectCIDANModal({ onClose, onDraftSave, initialConfiguration }: Props
                       ))}
                     </select>
                   </FormField>
-                  <FormField id="credentialReference" label={credentialLabel} required error={errors.credentialReference} hint="Use a secure reference; never enter a raw credential.">
-                    <input id="credentialReference" ref={credentialReferenceInputRef} defaultValue={values.credentialReference} onBlur={(event) => settleCredentialReference('credentialReference', event.currentTarget)} placeholder="vault://secrets/nosql-credential" aria-invalid={Boolean(errors.credentialReference)} autoComplete="off" />
+                  <FormField id="credentialReference" label={credentialLabel} required error={errors.credentialReference} hint="Enter the database password, token, or secret-store reference.">
+                    <input id="credentialReference" ref={credentialReferenceInputRef} defaultValue={values.credentialReference} onBlur={(event) => settleCredentialReference('credentialReference', event.currentTarget)} placeholder="Enter credential or secret reference" aria-invalid={Boolean(errors.credentialReference)} autoComplete="off" />
                   </FormField>
                 </div>
               )}

@@ -18,6 +18,7 @@
 
 .compliance-page-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
@@ -56,6 +57,37 @@
   margin: 3px 0 0;
   color: #737d9a;
   font-size: 12px;
+}
+
+.compliance-document-pill {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid #e4e0fa;
+  border-radius: 999px;
+  background: #fff;
+  color: #5c6582;
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compliance-rollback-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  border: 1px solid #f7cdd4;
+  border-radius: 12px;
+  background: #fff1f3;
+  color: #be123c;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .compliance-content {
@@ -112,6 +144,100 @@
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.compliance-demo-banner--live {
+  border-color: #cbe9d7;
+  background: #edf9f2;
+  color: #246f4a;
+}
+
+.compliance-demo-banner--live .compliance-demo-dot {
+  background: #28a369;
+  box-shadow: 0 0 0 3px rgb(40 163 105 / 14%);
+}
+
+.compliance-agent-narrative {
+  margin: 0 0 16px;
+  color: #363e5c;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.compliance-agent-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+}
+
+.compliance-agent-metrics > div {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid #e7e8f4;
+  border-radius: 13px;
+  background: #f9f9fd;
+}
+
+.compliance-agent-metrics strong {
+  color: #101331;
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.compliance-agent-metrics span {
+  color: #737d9a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.compliance-agent-markdown,
+.compliance-raw-json {
+  max-height: 340px;
+  overflow: auto;
+  margin: 14px 0 0;
+  padding: 14px;
+  border: 1px solid #e4e6f2;
+  border-radius: 12px;
+  background: #f7f8fc;
+  color: #262e49;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.compliance-raw-toggle-row {
+  margin-top: 14px;
+}
+
+.compliance-raw-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid #e1e3f0;
+  border-radius: 9px;
+  background: #fff;
+  color: #5143b7;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.compliance-raw-toggle:hover {
+  border-color: #c5bbf8;
+  background: #f5f3ff;
+}
+
+.compliance-empty-note {
+  margin: 0;
+  color: #737d9a;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .compliance-local-inputs {
@@ -547,8 +673,682 @@
   color: white;
 }
 
-.compliance-deploy-button:hover {
-  box-shadow: 0 10px 20px rgb(93 78 231 / 28%);
+.compliance-section-icon--amber {
+  border-color: #f4e2ba;
+  background: #fff4db;
+  color: #b5770d;
+}
+
+.compliance-count-badge--amber {
+  border-color: #f3e0b5;
+  background: #fff6df;
+  color: #a1690e;
+}
+
+.compliance-count-badge--green {
+  border-color: #c9ead7;
+  background: #eaf8f0;
+  color: #1c8550;
+}
+
+/* Section 1: Obligation Extraction */
+.obligation-list {
+  display: grid;
+  gap: 14px;
+}
+
+.obligation-card {
+  padding: 18px;
+  border: 1px solid #e6e8f2;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.obligation-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.obligation-id-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #5b4cf0;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.25px;
+}
+
+.obligation-clause-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid #dce1f0;
+  border-radius: 999px;
+  background: #f5f7fc;
+  color: #525d7a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.obligation-title {
+  margin: 12px 0 8px;
+  color: #111535;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.obligation-required {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 0 12px;
+  color: #5f6885;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.obligation-required svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #5b4cf0;
+}
+
+.obligation-quote-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1px solid #e8ebf4;
+  border-radius: 12px;
+  background: #fbfcff;
+}
+
+.obligation-quote-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #9ba3b9;
+}
+
+.obligation-quote-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.obligation-quote-header {
+  margin: 0 0 8px;
+  color: #6b7490;
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.obligation-quote-text {
+  margin: 0;
+  color: #6b7490;
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1.6;
+}
+
+/* Section 2: Policy Evolution & Gap Comparison */
+.policy-evolution-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.evolution-card {
+  padding: 18px;
+  border: 1px solid;
+  border-radius: 16px;
+}
+
+.evolution-card--old {
+  border-color: #f3e4bd;
+  background: #fffdf5;
+}
+
+.evolution-card--new {
+  border-color: #e0dcfb;
+  background: #f8f7ff;
+}
+
+.evolution-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.evolution-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+
+.evolution-card--old .evolution-header-left {
+  color: #9f6a11;
+}
+
+.evolution-card--new .evolution-header-left {
+  color: #5b4cf0;
+}
+
+.evolution-points-label {
+  color: #8f6319;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.evolution-list {
+  display: grid;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.evolution-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.evolution-row-text {
+  color: #2c3351;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.evolution-row-text strong {
+  color: #121738;
+  font-weight: 800;
+}
+
+.evolution-status-pill {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.evolution-status-pill--amber {
+  background: #fae8be;
+  color: #92600d;
+}
+
+.evolution-status-pill--new {
+  background: #e9e6ff;
+  color: #5b4cf0;
+}
+
+.evolution-connector-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.evolution-connector-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid #dfe2ef;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5b4cf0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Section 3: Rule Proposal & Logic */
+.rule-proposal-list {
+  display: grid;
+  gap: 16px;
+}
+
+.rule-proposal-card {
+  padding: 18px;
+  border: 1px solid #e6e8f2;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.rule-proposal-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.rule-proposal-gavel {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  background: #f0eeff;
+  color: #5b4cf0;
+}
+
+.rule-proposal-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-proposal-title-wrap h3 {
+  margin: 0;
+  color: #111535;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.rule-proposal-id {
+  display: inline-block;
+  margin-top: 2px;
+  color: #7c85a0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rule-risk-pill {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #fae9be;
+  color: #93610e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+}
+
+.rule-logic-boxes {
+  display: grid;
+  gap: 10px;
+}
+
+.rule-logic-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid #eceef6;
+  border-radius: 12px;
+  background: #fcfdff;
+}
+
+.rule-logic-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.rule-logic-icon--green {
+  color: #169156;
+}
+
+.rule-logic-icon--purple {
+  color: #5b4cf0;
+}
+
+.rule-logic-icon--amber {
+  color: #c27811;
+}
+
+.rule-logic-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-logic-label {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+}
+
+.rule-logic-label--green {
+  color: #169156;
+}
+
+.rule-logic-label--purple {
+  color: #5b4cf0;
+}
+
+.rule-logic-label--amber {
+  color: #c27811;
+}
+
+.rule-logic-copy p {
+  margin: 0;
+  color: #363e5c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.rule-dsl-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: #6b7490;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rule-dsl-toggle:hover {
+  color: #5b4cf0;
+}
+
+.rule-dsl-pre {
+  margin-top: 8px;
+}
+
+/* Section 4: Test Cases & Verification */
+.test-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.test-filter-pill {
+  padding: 7px 14px;
+  border: 1px solid #e4e6f2;
+  border-radius: 999px;
+  background: #f5f6fb;
+  color: #525d7a;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.test-filter-pill:hover {
+  border-color: #c9c1f3;
+}
+
+.test-filter-pill--active {
+  border-color: #5b4cf0;
+  background: #5b4cf0;
+  color: #ffffff;
+}
+
+.verification-test-list {
+  display: grid;
+  gap: 12px;
+}
+
+.verification-test-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 16px;
+  border: 1px solid #e8eaf4;
+  border-radius: 14px;
+  background: #fcfdff;
+}
+
+.verification-test-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  background: #e7f8ef;
+  color: #169156;
+}
+
+.verification-test-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.verification-test-copy h3 {
+  margin: 0 0 4px;
+  color: #111535;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.verification-test-copy p {
+  margin: 0;
+  color: #6f7793;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.verification-test-status {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #e4f7ed;
+  color: #15824c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.verification-toggle-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+.verification-toggle-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: #5b4cf0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.verification-toggle-button:hover {
+  text-decoration: underline;
+}
+
+.custom-testcase-section {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #eceef6;
+}
+
+.custom-testcase-section h3 {
+  margin: 0 0 5px;
+  color: #111535;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.custom-testcase-section p {
+  margin: 0 0 14px;
+  color: #6f7793;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.custom-testcase-form {
+  display: flex;
+  gap: 10px;
+}
+
+.custom-testcase-form input {
+  min-width: 0;
+  flex: 1;
+  min-height: 46px;
+  padding: 0 15px;
+  border: 1px solid #e1e4f0;
+  border-radius: 13px;
+  background: #fcfdff;
+  color: #151938;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.custom-testcase-form input::placeholder {
+  color: #9ba3b9;
+}
+
+.custom-testcase-form input:focus {
+  border-color: #5b4cf0;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgb(91 76 240 / 10%);
+}
+
+.custom-testcase-form button {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 13px;
+  background: #5b4cf0;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  transition: background 150ms ease, opacity 150ms ease;
+}
+
+.custom-testcase-form button:hover:not(:disabled) {
+  background: #4b3cd9;
+}
+
+.custom-testcase-form button:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.custom-testcase-notice {
+  margin: 10px 0 0 !important;
+  color: #168750 !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+
+/* Section 5: Policy Gaps & Human Review Checklist */
+.gap-ready-pill {
+  width: fit-content;
+  margin-bottom: 16px;
+  padding: 7px 14px;
+  border: 1px solid #96dfc0;
+  border-radius: 9px;
+  background: #ecfaf3;
+  color: #157d4b;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.gap-checklist-list {
+  display: grid;
+  gap: 13px;
+}
+
+.gap-checklist-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 16px 18px;
+  border: 1px solid #e8eaf4;
+  border-radius: 15px;
+  background: #fcfdff;
+}
+
+.gap-checklist-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff2cf;
+  color: #c88612;
+}
+
+.gap-checklist-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.gap-checklist-badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #fceac0;
+  color: #93610e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+}
+
+.gap-checklist-copy h3 {
+  margin: 0 0 6px;
+  color: #111535;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.gap-checklist-copy p {
+  margin: 0;
+  color: #6f7793;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.compliance-rollback-button {
+  border: 0;
+  background: #e11d48;
+  box-shadow: 0 7px 16px rgb(225 29 72 / 24%);
+  color: #ffffff;
+}
+
+.compliance-rollback-button:hover {
+  background: #be123c;
+  box-shadow: 0 10px 20px rgb(225 29 72 / 30%);
+}
+
+.compliance-rollback-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.deployment-icon--red {
+  background: #ffe4e9;
+  color: #e11d48;
+}
+
+.deployment-confirm--red {
+  background: #e11d48;
+}
+
+.deployment-confirm--red:hover {
+  background: #be123c;
 }
 
 .deployment-backdrop {

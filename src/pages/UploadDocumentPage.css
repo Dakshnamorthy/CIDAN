@@ -2,10 +2,18 @@
   position: relative;
   isolation: isolate;
   width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
-  overflow-x: clip;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--light-background);
+}
+
+.upload-page .site-header {
+  position: fixed;
+  z-index: 20;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .upload-page-content {
@@ -13,23 +21,21 @@
   z-index: 1;
   display: grid;
   width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100%;
+  min-height: 0;
   grid-template-columns: minmax(480px, 1.12fr) minmax(400px, 0.88fr);
-  align-items: start;
+  align-items: stretch;
   gap: 0;
   margin: 0;
   padding: 0;
 }
 
 .upload-intro {
-  position: sticky;
-  top: 0;
+  position: relative;
   display: flex;
   min-width: 0;
-  height: 100vh;
-  height: 100dvh;
-  min-height: 600px;
+  height: 100%;
+  min-height: 0;
   align-items: center;
   padding-top: 77px;
   background:
@@ -167,12 +173,21 @@
 .upload-workflow {
   display: grid;
   min-width: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
-  align-content: center;
+  height: calc(100vh - 78px);
+  height: calc(100dvh - 78px);
+  min-height: 0;
+  margin-top: 78px;
+  align-content: safe center;
   width: 100%;
-  gap: 18px;
-  padding: 96px clamp(24px, 4vw, 56px) 34px;
+  gap: 14px;
+  padding: 12px clamp(24px, 4vw, 56px) 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.upload-workflow::-webkit-scrollbar {
+  display: none;
 }
 
 .upload-progress {
@@ -510,6 +525,9 @@
 }
 
 .saved-integration-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 3px 6px;
   border: 1px solid #f1dfb7;
   border-radius: 999px;
@@ -517,6 +535,12 @@
   color: #8e6a1d;
   font-size: 7px;
   font-weight: 800;
+}
+
+.saved-integration-status--verified {
+  border-color: #cdebd8;
+  background: #edf9f2;
+  color: #257952;
 }
 
 .saved-integration-name {
@@ -926,10 +950,31 @@
   transform: translate(-50%, -50%);
 }
 
+.analysis-video-error strong {
+  display: block;
+  margin-bottom: 8px;
+  color: #9c3e4d;
+  font-size: 15px;
+}
+
 .analysis-video-error p {
   margin: 0 0 16px;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.analysis-error-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.analysis-error-actions .upload-process-button {
+  margin-top: 0;
+}
+
+.analysis-error-actions .upload-back-button {
+  margin-top: 0;
 }
 
 .analysis-status-spinner {
@@ -1242,7 +1287,7 @@
   }
 
   .upload-workflow {
-    padding: 92px 24px 28px;
+    padding: 12px 24px 20px;
   }
 
   .upload-main {
@@ -1269,7 +1314,23 @@
 }
 
 @media (max-width: 900px) {
+  .upload-page {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+    overflow-x: hidden;
+  }
+
+  .upload-page .site-header {
+    width: 100%;
+    padding: 0 24px;
+    background: rgb(252 252 255 / 90%);
+    backdrop-filter: blur(10px);
+  }
+
   .upload-page-content {
+    height: auto;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1288,7 +1349,10 @@
   }
 
   .upload-workflow {
+    height: auto;
     min-height: 0;
+    margin-top: 0;
+    overflow-y: visible;
     padding: 24px 32px 28px;
   }
 }

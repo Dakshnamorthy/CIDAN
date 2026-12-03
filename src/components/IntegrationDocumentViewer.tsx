@@ -26,7 +26,7 @@ import './IntegrationDocumentViewer.css'
 
 type IntegrationRecord = IntegrationConfiguration & {
   id: string
-  verificationStatus: 'not-verified'
+  verificationStatus: 'verified' | 'not-verified'
 }
 
 type Props = {
@@ -326,7 +326,7 @@ function IntegrationDocumentViewer({ integration, onClose }: Props) {
 
   useEffect(() => {
     let active = true
-    void loadIntegrationDocument(integration.id)
+    void loadIntegrationDocument(integration)
       .then((data) => {
         if (!active) return
         setDocumentData(data)
@@ -343,7 +343,7 @@ function IntegrationDocumentViewer({ integration, onClose }: Props) {
     return () => {
       active = false
     }
-  }, [integration.id, retry])
+  }, [integration, retry])
 
   async function copyContent() {
     if (viewMode === 'raw' && !rawDocumentText) {
@@ -376,7 +376,8 @@ function IntegrationDocumentViewer({ integration, onClose }: Props) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  const connectionStatus = documentData?.connectionStatus ?? 'pending'
+  const connectionStatus = documentData?.connectionStatus
+    ?? (integration.verificationStatus === 'verified' ? 'connected' : 'pending')
 
   return (
     <div

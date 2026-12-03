@@ -1,4 +1,8 @@
-import type { IntegrationConfiguration } from './integrationService'
+import {
+  buildIntegrationEndpointUrl,
+  buildIntegrationRequestHeaders,
+  type IntegrationConfiguration,
+} from './integrationService'
 
 export type IntegrationConnectionStatus = 'connected' | 'pending' | 'disconnected'
 
@@ -190,12 +194,280 @@ export function generateComplianceAuditText(
   return lines.join('\n')
 }
 
-export async function loadIntegrationDocument(
-  integrationId: string,
-): Promise<IntegrationDocumentData> {
-  if (!integrationId.trim()) throw new Error('A saved integration must be selected.')
+type GraphqlTypeRef = {
+  kind?: string
+  name?: string | null
+  ofType?: GraphqlTypeRef | null
+}
 
-  throw new Error(
-    'Integration document retrieval is not available yet. No rules or raw response were loaded.',
-  )
+type GraphqlFieldInfo = {
+  name: string
+  args?: Array<{ name: string; type?: GraphqlTypeRef | null }>
+  type?: GraphqlTypeRef | null
+}
+
+type GraphqlTypeInfo = {
+  name?: string
+  kind?: string
+  fields?: GraphqlFieldInfo[] | null
+}
+
+function unwrapNamedType(typeRef: GraphqlTypeRef | null | undefined): {
+  isList: boolean
+  namedType: string | null
+} {
+  let current = typeRef
+  let isList = false
+  while (current) {
+    if (current.kind === 'LIST') isList = true
+    if (current.name) return { isList, namedType: current.name }
+    current = current.ofType
+  }
+  return { isList, namedType: null }
+}
+
+function isScalarOrEnum(typeRef: GraphqlTypeRef | null | undefined): boolean {
+  let current = typeRef
+  while (current) {
+    if (current.kind === 'SCALAR' || current.kind === 'ENUM') return true
+    if (current.kind === 'OBJECT' || current.kind === 'INTERFACE' || current.kind === 'UNION') {
+      return false
+    }
+    current = current.ofType
+  }
+  return false
+}
+
+function hasRequiredArgs(field: GraphqlFieldInfo): boolean {
+  return (field.args ?? []).some((arg) => arg.type?.kind === 'NON_NULL')
+}
+
+async function postGraphql(
+  url: string,
+  method: string,
+  headers: Record<string, string>,
+  query: string,
+): Promise<{ status: number; data: Record<string, unknown> | null }> {
+  const normalizedMethod = method.toUpperCase() === 'GET' ? 'GET' : 'POST'
+  const requestUrl = normalizedMethod === 'GET'
+    ? `${url}${url.includes('?') ? '&' : '?'}query=${encodeURIComponent(query)}`
+    : url
+  const response = await fetch(requestUrl, {
+    method: normalizedMethod,
+    headers,
+    body: normalizedMethod === 'POST' ? JSON.stringify({ query }) : undefined,
+  })
+  if (!response.ok) {
+    throw new Error(`Endpoint returned HTTP ${response.status} ${response.statusText}`.trim())
+  }
+  const parsed: unknown = await response.json()
+  if (!isRecord(parsed)) {
+    throw new Error('GraphQL endpoint did not return a JSON object.')
+  }
+  const data = isRecord(parsed.data) ? parsed.data : null
+  if (!data && Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+    const first = parsed.errors[0]
+    const message = isRecord(first) && typeof first.message === 'string'
+      ? first.message
+      : 'GraphQL query failed.'
+    throw new Error(message)
+  }
+  return { status: response.status, data }
+}
+
+function extractRulesFromRestPayload(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload
+  if (!isRecord(payload)) return payload === null || payload === undefined ? [] : [payload]
+
+  const candidateKeys = ['rules', 'complianceRules', 'data', 'items', 'results', 'records', 'policies']
+  for (const key of candidateKeys) {
+    const value = payload[key]
+    if (Array.isArray(value)) return value
+  }
+  const firstArray = Object.values(payload).find((value) => Array.isArray(value))
+  if (Array.isArray(firstArray)) return firstArray
+  return [payload]
+}
+
+export async function loadIntegrationDocument(
+  integration: IntegrationConfiguration,
+): Promise<IntegrationDocumentData> {
+  if (
+    integration.integrationType === 'SQL'
+    || (integration.integrationType === 'NoSQL' && !/^https?:\/\//i.test(integration.baseUrl.trim()))
+  ) {
+    throw new Error(
+      'Direct TCP database document retrieval requires a backend gateway. Use a REST, GraphQL, or HTTPS endpoint to fetch live data.',
+    )
+  }
+
+  const targetUrl = buildIntegrationEndpointUrl(integration)
+  const headers = buildIntegrationRequestHeaders(integration)
+  const extractedAt = new Date().toISOString()
+
+  if (integration.integrationType === 'GraphQL') {
+    const introspectionQuery = `
+      query IntrospectComplianceSchema {
+        __schema {
+          queryType {
+            name
+            fields {
+              name
+              args { name type { kind } }
+              type {
+                kind
+                name
+                ofType { kind name ofType { kind name ofType { kind name } } }
+              }
+            }
+          }
+          types {
+            name
+            kind
+            fields {
+              name
+              type { kind ofType { kind ofType { kind } } }
+            }
+          }
+        }
+      }
+    `
+    let rules: unknown[] = []
+    let fetchLog: string
+
+    try {
+      const { status, data } = await postGraphql(
+        targetUrl,
+        integration.httpMethod,
+        headers,
+        introspectionQuery,
+      )
+      fetchLog = `HTTP ${status} from ${targetUrl}`
+
+      const schema = isRecord(data?.__schema) ? data.__schema : null
+      const queryType = schema && isRecord(schema.queryType) ? schema.queryType : null
+      const queryFields = queryType && Array.isArray(queryType.fields)
+        ? (queryType.fields as GraphqlFieldInfo[])
+        : []
+      const schemaTypes = schema && Array.isArray(schema.types)
+        ? (schema.types as GraphqlTypeInfo[])
+        : []
+
+      const typeMap = new Map<string, GraphqlTypeInfo>()
+      for (const typeInfo of schemaTypes) {
+        if (typeInfo.name) typeMap.set(typeInfo.name, typeInfo)
+      }
+
+      const listCandidates = queryFields
+        .filter((field) => !field.name.startsWith('__') && !hasRequiredArgs(field))
+        .map((field) => ({ field, ...unwrapNamedType(field.type) }))
+        .filter((entry) => entry.isList && entry.namedType && typeMap.get(entry.namedType)?.kind === 'OBJECT')
+        .sort((a, b) => {
+          const priority = /rule|compliance|policy|regulation|circular|audit|standard|control/i
+          return Number(priority.test(b.field.name)) - Number(priority.test(a.field.name))
+        })
+        .slice(0, 3)
+
+      const selections: string[] = []
+      for (const candidate of listCandidates) {
+        const objectType = candidate.namedType ? typeMap.get(candidate.namedType) : undefined
+        const scalarFields = (objectType?.fields ?? [])
+          .filter((subField) => isScalarOrEnum(subField.type))
+          .slice(0, 12)
+          .map((subField) => subField.name)
+        if (scalarFields.length > 0) {
+          selections.push(`${candidate.field.name} { ${scalarFields.join(' ')} }`)
+        }
+      }
+
+      if (selections.length > 0) {
+        const rulesResult = await postGraphql(
+          targetUrl,
+          integration.httpMethod,
+          headers,
+          `query FetchComplianceRules { ${selections.join(' ')} }`,
+        )
+        const resultData = rulesResult.data ?? {}
+        rules = Object.entries(resultData).flatMap(([fieldName, value]) => {
+          if (!Array.isArray(value)) return []
+          return value.map((item) =>
+            isRecord(item) ? { sourceField: fieldName, ...item } : { sourceField: fieldName, value: item },
+          )
+        })
+        fetchLog = `HTTP ${rulesResult.status} · Queried ${listCandidates.map((c) => c.field.name).join(', ')}`
+      } else if (queryFields.length > 0) {
+        rules = queryFields
+          .filter((field) => !field.name.startsWith('__'))
+          .slice(0, 20)
+          .map((field) => ({
+            queryField: field.name,
+            returnType: unwrapNamedType(field.type).namedType ?? 'Unknown',
+          }))
+      }
+    } catch {
+      const ping = await postGraphql(
+        targetUrl,
+        integration.httpMethod,
+        headers,
+        'query VerifyEndpoint { __typename }',
+      )
+      fetchLog = `HTTP ${ping.status} from ${targetUrl}`
+      if (ping.data) rules = [ping.data]
+    }
+
+    const rawContent = generateComplianceAuditText(integration, rules, {
+      connectionStatus: 'connected',
+      extractedAt,
+      fetchLog,
+    })
+
+    return {
+      fileName: `${integration.integrationName} (${integration.integrationType})`,
+      fileType: 'GRAPHQL',
+      fileSize: rawContent ? new Blob([rawContent]).size : undefined,
+      connectionStatus: 'connected',
+      extractedAt,
+      fetchLog,
+      rules,
+      rawContent: rawContent || null,
+    }
+  }
+
+  const method = integration.httpMethod.toUpperCase() === 'POST' ? 'POST' : 'GET'
+  const response = await fetch(targetUrl, {
+    method,
+    headers,
+    body: method === 'POST' ? '{}' : undefined,
+  })
+  if (!response.ok) {
+    throw new Error(`Endpoint returned HTTP ${response.status} ${response.statusText}`.trim())
+  }
+
+  const contentType = response.headers.get('content-type') ?? ''
+  let rules: unknown[]
+  if (contentType.includes('application/json')) {
+    const payload: unknown = await response.json()
+    rules = extractRulesFromRestPayload(payload)
+  } else {
+    const text = await response.text()
+    rules = text.trim() ? [{ rawResponse: text.trim() }] : []
+  }
+
+  const fetchLog = `HTTP ${response.status} from ${targetUrl}`
+  const rawContent = generateComplianceAuditText(integration, rules, {
+    connectionStatus: 'connected',
+    extractedAt,
+    fetchLog,
+  })
+
+  return {
+    fileName: `${integration.integrationName} (${integration.integrationType})`,
+    fileType: 'REST',
+    fileSize: rawContent ? new Blob([rawContent]).size : undefined,
+    connectionStatus: 'connected',
+    extractedAt,
+    fetchLog,
+    rules,
+    rawContent: rawContent || null,
+  }
 }

@@ -1,7 +1,12 @@
 import { supabase, supabaseConfigError } from './supabase'
 import { getActiveBankProfile } from '../services/bankDataService'
 
-const apiBaseUrl = import.meta.env.VITE_CIDAN_API_URL?.trim().replace(/\/+$/, '')
+const apiBaseUrl =
+  import.meta.env.VITE_CIDAN_API_URL?.trim()
+    ? import.meta.env.VITE_CIDAN_API_URL.trim().replace(/\/+$/, '')
+    : import.meta.env.DEV
+      ? '/cidan-agent'
+      : 'https://virtusa-agent.onrender.com'
 
 type ApprovalAction = 'APPROVE' | 'REJECT' | 'REQUEST_CHANGES'
 
@@ -43,11 +48,23 @@ async function getAccessToken(): Promise<string> {
 
   const { data, error } = await supabase.auth.getSession()
   if (error) throw new Error(`Could not read the Supabase session: ${error.message}`)
-  if (!data.session?.access_token) {
-    throw new Error('Sign in with Supabase before calling the CIDAN API.')
+
+  const currentSession = data.session
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const isExpiringSoon =
+    currentSession?.expires_at !== undefined && currentSession.expires_at <= nowSeconds + 60
+
+  if (!currentSession?.access_token || isExpiringSoon) {
+    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession()
+    if (!refreshError && refreshed.session?.access_token) {
+      return refreshed.session.access_token
+    }
+    if (!currentSession?.access_token) {
+      throw new Error('Sign in with Supabase before calling the CIDAN API.')
+    }
   }
 
-  return data.session.access_token
+  return currentSession.access_token
 }
 
 async function request(path: string, method: 'GET' | 'POST', payload?: object): Promise<unknown> {
